@@ -155,7 +155,7 @@ async def run_until_idle(
                     system=system_arg,
                     messages=messages,
                     tools=tools_arg,
-                    max_tokens=8000,
+                    max_tokens=64000,
                 ) as stream:
                     for text in stream.text_stream:
                         if stream_abort_event.is_set():

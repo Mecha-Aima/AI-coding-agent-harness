@@ -66,7 +66,7 @@ SKILLS_DIR: Path = _skills_dir_effective(_WORKSPACE)
 PACKAGE_ROOT: Path = Path(__file__).resolve().parent.parent
 
 # Sonnet 4.5 — snapshot ID per https://platform.claude.com/docs/en/about-claude/models/overview
-DEFAULT_MODEL_ID = "claude-sonnet-4-5-20250929"
+DEFAULT_MODEL_ID = "claude-sonnet-5-6"
 MODEL: str = os.environ.get("MODEL_ID", DEFAULT_MODEL_ID)
 
 CACHE_MODE: str = os.environ.get("CACHE_MODE", "anthropic").lower()

@@ -6,7 +6,7 @@ import yaml
 
 
 def test_repo_permissions_has_deny_allow_ask_order():
-    p = Path(__file__).resolve().parent.parent / "config" / "permissions.yaml"
+    p = Path(__file__).resolve().parent.parent / "src" / "klauso" / "resources" / "permissions.yaml"
     data = yaml.safe_load(p.read_text(encoding="utf-8"))
     assert "always_deny" in data
     assert "always_allow" in data

@@ -34,7 +34,7 @@ def _worker_loop(agent_id: str, stop: threading.Event) -> None:
                     system="You are a background worker. Complete the claimed task using tools. Be concise.",
                     messages=history,
                     tools=EXTENDED_TOOLS,
-                    max_tokens=4000,
+                    max_tokens=16000,
                 )
                 history.append({"role": "assistant", "content": response.content})
                 if response.stop_reason != "tool_use":

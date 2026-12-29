@@ -38,7 +38,8 @@ dev = [
 klauso = "klauso.cli:main"
 
 [project.urls]
-Homepage = "https://pypi.org/project/klauso/"
+Homepage = "https://github.com/Mecha-Aima/AI-coding-agent-harness"
+PyPI = "https://pypi.org/project/klauso/"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/klauso"]

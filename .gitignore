@@ -42,6 +42,12 @@ dmypy.json
 *.log
 .agent_events.log
 .sessions/
+.agent_todo.json
+.agent_tasks.json
+.agent_memory.md
+.mailboxes/
+# Seeded by klauso when run from the repo root
+/config/
 
 # Jupyter
 .ipynb_checkpoints/

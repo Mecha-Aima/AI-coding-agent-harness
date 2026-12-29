@@ -20,7 +20,7 @@ def run_subagent(prompt: str) -> str:
             system=sub_system,
             messages=sub_messages,
             tools=EXTENDED_TOOLS,
-            max_tokens=8000,
+            max_tokens=16000,
         )
         sub_messages.append({"role": "assistant", "content": response.content})
         if response.stop_reason != "tool_use":

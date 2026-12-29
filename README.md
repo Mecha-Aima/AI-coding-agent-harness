@@ -1,6 +1,6 @@
 # Klauso
 
-**Klauso** is a **single-process, async Python** terminal harness around the **Anthropic Messages API**: one lead agent with streaming, parallel tool execution, YAML permissions, an event bus, persisted sessions, context compaction, todos and a task graph, skills, background shell jobs, optional teammate threads and autonomous workers, git worktrees, MCP (stdio) tools, subagents, and cooperative interrupts.
+**Klauso** is a Python terminal harness built directly on the **Anthropic Messages API**, with no agent framework: an asyncio lead agent with streaming, parallel tool execution, YAML permissions, an event bus, persisted sessions, context compaction, todos and a task graph, skills, background shell jobs, optional teammate threads and autonomous workers, git worktrees, MCP (stdio) tools, subagents, and cooperative interrupts.
 
 Install from [PyPI](https://pypi.org/project/klauso/) or from a checkout. Maintainer publishing steps: [docs/PUBLISHING.md](docs/PUBLISHING.md). Manual QA in another folder: [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md).
 
@@ -31,7 +31,7 @@ If `./config/permissions.yaml` (and `mcp_config.yaml`) are missing, Klauso **see
 | 2 | `python3 -m venv .venv && source .venv/bin/activate` |
 | 3 | `pip install -e ".[dev]"` |
 | 4 | `cp .env.example .env` and set `ANTHROPIC_API_KEY` |
-| 5 | `klauso` **or** `python main.py` **or** `python -m klauso` |
+| 5 | `klauso` **or** `python -m klauso` |
 
 Environment variables are loaded from **`<workspace>/.env`** first, then process environment (see `klauso.core.client`).
 
@@ -46,7 +46,7 @@ Environment variables are loaded from **`<workspace>/.env`** first, then process
 | **`klauso/memory/`** | History compression + `.agent_memory.md`. |
 | **`klauso/subagents/`** | `spawn_subagent`. |
 | **`klauso/utils/`** | Message serialization for saved sessions. |
-| **`config/`** (in workspace) | `permissions.yaml`, `mcp_config.yaml` — see [config/README.md](config/README.md). Defaults ship in `klauso/resources/`. |
+| **`config/`** (in workspace) | `permissions.yaml`, `mcp_config.yaml` — see [docs/CONFIGURATION.md](docs/CONFIGURATION.md). Defaults ship in `klauso/resources/`. |
 | **`skills/`** (optional) | `SKILL.md` per folder; else bundled skills. |
 
 ### Turn lifecycle
@@ -84,13 +84,11 @@ sequenceDiagram
 | `src/klauso/` | Installable package (`cli`, `core`, `harness`, `tools`, …) |
 | `src/klauso/resources/` | Default `permissions.yaml`, `mcp_config.yaml`, bundled `skills/` |
 | `pyproject.toml` | PEP 621 metadata, `klauso` console script, dependencies |
-| `main.py` | Dev shim: prepends `src/` and runs `klauso.cli:main` |
-| `config/` | Reference copies for the repo workspace |
 | `tests/` | Pytest |
 
 ## Tools exposed to the lead agent
 
-Same as before: built-ins, todos, tasks, skills, background bash, teams (optional), worktrees, subagent, and dynamic `mcp__<server>__<name>` from `mcp_config.yaml`.
+Built-ins, todos, tasks, skills, background bash, teams (optional), worktrees, subagent, and dynamic `mcp__<server>__<name>` from `mcp_config.yaml`.
 
 Default MCP servers in packaged defaults: **filesystem** (`@modelcontextprotocol/server-filesystem`) and **GitHub** (`@modelcontextprotocol/server-github`). Add more **stdio** entries under `servers:` in `config/mcp_config.yaml`. GitHub tools expect a suitable token in the environment (e.g. `GITHUB_TOKEN`).
 
@@ -110,7 +108,7 @@ Default MCP servers in packaged defaults: **filesystem** (`@modelcontextprotocol
 | Variable | Effect |
 |----------|--------|
 | `ANTHROPIC_API_KEY` | Required for API calls |
-| `MODEL_ID` | Default `claude-sonnet-4-5-20250929` |
+| `MODEL_ID` | Default `claude-sonnet-5-6` |
 | `ANTHROPIC_BASE_URL` | Optional gateway |
 | `CACHE_MODE` | `anthropic` (default) or `off` |
 | `ENABLE_TEAMS` | `1` / `0` |
@@ -120,7 +118,7 @@ Default MCP servers in packaged defaults: **filesystem** (`@modelcontextprotocol
 | `KLAUSO_CONFIG_DIR` | Directory with `permissions.yaml` and `mcp_config.yaml` |
 | `KLAUSO_SKILLS_DIR` | Skills root directory |
 
-YAML details: [config/README.md](config/README.md).
+YAML details: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## REPL commands
 

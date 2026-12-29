@@ -96,7 +96,7 @@ def _run_teammate_loop(name: str, specialist_prompt: str, stop_event: threading.
                     system=specialist_prompt,
                     messages=sub_history,
                     tools=EXTENDED_TOOLS,
-                    max_tokens=4000,
+                    max_tokens=16000,
                 )
                 sub_history.append({"role": "assistant", "content": response.content})
                 if response.stop_reason != "tool_use":
