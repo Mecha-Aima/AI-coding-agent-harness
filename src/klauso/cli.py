@@ -20,7 +20,11 @@ except ImportError:
 
 def _bootstrap_cli_env() -> None:
     """Parse early CLI flags so KLAUSO_* is set before klauso.core.settings loads."""
-    parser = argparse.ArgumentParser(prog="klauso", add_help=True)
+    parser = argparse.ArgumentParser(
+        prog="klauso",
+        add_help="ambient" not in sys.argv[1:],
+        epilog="Headless mode: klauso ambient [--workers N] [--host H] [--port P] (see klauso ambient --help).",
+    )
     parser.add_argument(
         "--workspace",
         type=Path,
@@ -66,10 +70,12 @@ async def amain() -> None:
         save_session,
     )
     from klauso.harness.teams import start_teammate_threads, stop_teammate_threads
+    from klauso.harness.webhooks import start_webhooks
     from klauso.harness.workers import start_autonomous_workers, stop_autonomous_workers
     from klauso.memory.compaction import maybe_compact
 
     register_default_hooks()
+    start_webhooks()
     set_interrupt_queue(asyncio.Queue())
 
     print("\033[90mKlauso | Anthropic Messages + tools + MCP + teams\033[0m\n")
@@ -182,8 +188,43 @@ async def amain() -> None:
             stop_autonomous_workers()
 
 
+def ambient(argv: list[str]) -> None:
+    """Run headless: signed task endpoint, autonomous workers and outbound webhooks."""
+    parser = argparse.ArgumentParser(prog="klauso ambient", description=ambient.__doc__)
+    parser.add_argument("--workers", type=int, default=2, help="Task-board workers to run (default 2).")
+    parser.add_argument("--host", default=os.environ.get("KLAUSO_SERVE_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("KLAUSO_SERVE_PORT", "8765")))
+    args = parser.parse_args(argv)
+
+    from klauso.harness.events import register_default_hooks
+    from klauso.harness.server import make_server
+    from klauso.harness.webhooks import start_webhooks
+    from klauso.harness.workers import start_autonomous_workers, stop_autonomous_workers
+
+    secret = os.environ.get("KLAUSO_WEBHOOK_SECRET", "")
+    if not secret:
+        sys.exit("Set KLAUSO_WEBHOOK_SECRET (in .env or the environment) before starting ambient mode.")
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"\033[33mWarning: listening on {args.host}; anyone who can reach it and holds the secret can queue tasks.\033[0m")
+    register_default_hooks()
+    server = make_server(args.host, args.port, secret)
+    hooks = start_webhooks()
+    start_autonomous_workers(args.workers, force=True)
+    print(f"Klauso ambient on http://{args.host}:{args.port} with {args.workers} workers and {hooks} webhooks. Ctrl+C stops.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        stop_autonomous_workers()
+
+
 def main() -> None:
     _bootstrap_cli_env()
+    if sys.argv[1:2] == ["ambient"]:
+        ambient(sys.argv[2:])
+        return
     try:
         asyncio.run(amain())
     except KeyboardInterrupt:

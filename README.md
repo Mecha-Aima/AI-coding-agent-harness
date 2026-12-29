@@ -1,6 +1,6 @@
 # Klauso
 
-**Klauso** is a Python terminal harness built directly on the **Anthropic Messages API**, with no agent framework: an asyncio lead agent with streaming, parallel tool execution, YAML permissions, an event bus, persisted sessions, context compaction, todos and a task graph, skills, background shell jobs, optional teammate threads and autonomous workers, git worktrees, MCP (stdio) tools, subagents, and cooperative interrupts.
+**Klauso** is a Python terminal harness built directly on the **Anthropic Messages API**, with no agent framework: an asyncio lead agent with streaming, parallel tool execution, YAML permissions, an event bus, persisted sessions, context compaction, todos and a task graph, skills, background shell jobs, optional teammate threads and autonomous workers, git worktrees, MCP tools over stdio, HTTP or SSE, parallel subagents with a cap and Ctrl+C cancel, an ambient mode that takes tasks over a signed HTTP endpoint, outbound webhooks, and cooperative interrupts.
 
 Install from [PyPI](https://pypi.org/project/klauso/) or from a checkout. Maintainer publishing steps: [docs/PUBLISHING.md](docs/PUBLISHING.md). Manual QA in another folder: [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md).
 
@@ -41,10 +41,10 @@ Environment variables are loaded from **`<workspace>/.env`** first, then process
 |-------|------|
 | **`klauso/cli.py`** | Async REPL, session commands, MCP async context, workers/teammates, drives `run_until_idle`. |
 | **`klauso/core/`** | `client` (Anthropic + `dotenv`), `settings` (model, cache mode, feature flags, `CONFIG_DIR`, `SKILLS_DIR`). |
-| **`klauso/harness/`** | Agent loop, tool merge + dispatch, MCP lifespan, events, interrupts, sessions, cache, tasks/todos, background bash, teams, worktrees, sync dispatch. |
+| **`klauso/harness/`** | Agent loop, tool merge + dispatch, MCP lifespan, events, interrupts, sessions, cache, tasks/todos, background bash, teams, worktrees, sync dispatch, webhooks, ambient task endpoint. |
 | **`klauso/tools/`** | JSON tool schemas, permission checks, filesystem/shell builtins. |
 | **`klauso/memory/`** | History compression + `.agent_memory.md`. |
-| **`klauso/subagents/`** | `spawn_subagent`. |
+| **`klauso/subagents/`** | `spawn_subagent`, run in parallel up to a cap, with timeout, turn cap and Ctrl+C cancel. |
 | **`klauso/utils/`** | Message serialization for saved sessions. |
 | **`config/`** (in workspace) | `permissions.yaml`, `mcp_config.yaml` — see [docs/CONFIGURATION.md](docs/CONFIGURATION.md). Defaults ship in `klauso/resources/`. |
 | **`skills/`** (optional) | `SKILL.md` per folder; else bundled skills. |
@@ -90,7 +90,7 @@ sequenceDiagram
 
 Built-ins, todos, tasks, skills, background bash, teams (optional), worktrees, subagent, and dynamic `mcp__<server>__<name>` from `mcp_config.yaml`.
 
-Default MCP servers in packaged defaults: **filesystem** (`@modelcontextprotocol/server-filesystem`) and **GitHub** (`@modelcontextprotocol/server-github`). Add more **stdio** entries under `servers:` in `config/mcp_config.yaml`. GitHub tools expect a suitable token in the environment (e.g. `GITHUB_TOKEN`).
+Default MCP servers in packaged defaults: **filesystem** (`@modelcontextprotocol/server-filesystem`) and **GitHub** (`@modelcontextprotocol/server-github`). Add more entries under `servers:` in `config/mcp_config.yaml`: `transport: stdio` with a command, or `transport: http` / `sse` with a `url` and optional `headers` for remote servers. GitHub tools expect a suitable token in the environment (e.g. `GITHUB_TOKEN`).
 
 ## Runtime artifacts
 
@@ -100,7 +100,7 @@ Default MCP servers in packaged defaults: **filesystem** (`@modelcontextprotocol
 | `.agent_todo.json` | Todo list |
 | `.agent_tasks.json` | Task board |
 | `.mailboxes/*.jsonl` | Lead ↔ teammate messages |
-| `.agent_events.log` | Hook logger output |
+| `.agent_events.log` | Hook logger output and failed webhook deliveries |
 | `.agent_memory.md` | Compaction summaries |
 
 ## Configuration
@@ -114,8 +114,13 @@ Default MCP servers in packaged defaults: **filesystem** (`@modelcontextprotocol
 | `ENABLE_TEAMS` | `1` / `0` |
 | `ENABLE_AUTONOMOUS_WORKERS` | `1` / `0` |
 | `HARNESS_DEBUG` | Extra logging |
+| `SUBAGENT_MAX_PARALLEL` | Subagents running at once (default `4`) |
+| `SUBAGENT_MAX_TURNS` / `SUBAGENT_TIMEOUT_S` | Per-subagent turn cap (`30`) and time limit (`600`) |
+| `WORKER_MAX_TURNS` | Turn cap for each autonomous worker task (`50`) |
+| `KLAUSO_WEBHOOK_SECRET` | Shared secret for the ambient endpoint and webhook signatures |
+| `KLAUSO_SERVE_HOST` / `KLAUSO_SERVE_PORT` | Ambient endpoint address (default `127.0.0.1:8765`) |
 | `KLAUSO_WORKSPACE` | Workspace root (optional; default `.`) |
-| `KLAUSO_CONFIG_DIR` | Directory with `permissions.yaml` and `mcp_config.yaml` |
+| `KLAUSO_CONFIG_DIR` | Directory with `permissions.yaml`, `mcp_config.yaml` and `webhooks.yaml` |
 | `KLAUSO_SKILLS_DIR` | Skills root directory |
 
 YAML details: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
@@ -132,7 +137,7 @@ YAML details: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 | `:save` | Persist now |
 | `q` / `exit` / `quit` | Save and exit |
 | Ctrl+C during stream | Abort stream; interrupt may be injected |
-| Ctrl+C during tools | Queue interrupt for after current step |
+| Ctrl+C during tools | Cancel running subagents after their current turn; the interrupt reaches the model with the tool results |
 
 ## Optional LiteLLM gateway
 
@@ -157,12 +162,31 @@ See **[docs/PUBLISHING.md](docs/PUBLISHING.md)** for what credentials or PyPI se
 
 The harness uses the **Anthropic Python SDK** (`tool_use` / `tool_result`). Optional gateways may require `CACHE_MODE=off`.
 
-## Planned improvements
+## Ambient mode
 
-| Area | Goal |
-|------|------|
-| **Parallel subagents** | Concurrent subagents with bounded fan-out and cancellation. |
-| **Webhook-based tasks** | HTTP hooks on task lifecycle for external schedulers. |
-| **Remote MCP** | Transports beyond stdio (HTTP/SSE). |
+`klauso ambient` runs with no REPL. A local endpoint takes signed task requests, autonomous workers claim them from the task board and run them, and each task event is posted to the webhooks in `config/webhooks.yaml`.
+
+```bash
+export KLAUSO_WEBHOOK_SECRET=change-me
+klauso ambient --workers 2            # listens on 127.0.0.1:8765
+```
+
+Queue a task from anywhere that holds the secret:
+
+```bash
+BODY='{"description": "Add a CHANGELOG entry for the last commit", "priority": "high"}'
+SIG="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$KLAUSO_WEBHOOK_SECRET" -hex | sed 's/^.* //')"
+curl -s -X POST http://127.0.0.1:8765/tasks -H "X-Klauso-Signature: $SIG" -d "$BODY"
+```
+
+| Route | Notes |
+|-------|-------|
+| `POST /tasks` | Body `{description, priority?, depends_on?}`, signed; returns `201 {id, status}` |
+| `GET /tasks` | Task board; sign an empty body |
+| `GET /health` | No signature |
+
+Each webhook gets a JSON POST such as `{"event": "task_completed", "at": "...", "data": {"task": {...}}}`, with `X-Klauso-Event` and, when the secret is set, `X-Klauso-Signature: sha256=<HMAC-SHA256 of the body>`. Events: `task_created`, `task_claimed`, `task_completed`, `task_failed`, `background_done`. Delivery runs on its own thread with three tries, so a slow receiver never blocks an agent. [examples/webhook_receiver.py](examples/webhook_receiver.py) prints what arrives.
+
+Background agents (workers, teammates, subagents) follow `permissions.yaml` too. Nobody is there to answer `ask_user` rules, so those calls are denied.
 
 The **exportable package** goal is addressed by this **Klauso** distribution (`pip install klauso`).

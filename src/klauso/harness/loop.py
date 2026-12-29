@@ -7,7 +7,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Set, Tuple
 import anthropic
 
 from klauso.core.client import client
-from klauso.core.settings import CACHE_MODE, HARNESS_DEBUG, MODEL
+from klauso.core.settings import CACHE_MODE, HARNESS_DEBUG, MODEL, SUBAGENT_MAX_PARALLEL
 from klauso.harness.background import run_bash_background
 from klauso.harness.cache import CacheStats, apply_cache_to_tools, build_cached_system, default_cacheable_system_text
 from klauso.harness.events import bus
@@ -34,7 +34,7 @@ from klauso.harness.tasks_todos import (
 )
 from klauso.harness.teams import run_list_teammates, run_send_to_teammate
 from klauso.harness.worktrees import run_worktree_create, run_worktree_remove
-from klauso.subagents.runner import run_subagent
+from klauso.subagents.runner import spawn_bounded
 from klauso.tools import builtin
 from klauso.tools.permissions import check_permission_async, load_rules, permission_check_string
 from klauso.tools.schemas import EXTENDED_TOOLS
@@ -61,6 +61,7 @@ def build_merged_tool_definitions(mcp_extra: List[Dict[str, Any]]) -> List[Dict[
 
 
 def build_async_dispatch() -> Dict[str, Callable[[Dict[str, Any]], Awaitable[str]]]:
+    subagent_slots = asyncio.Semaphore(SUBAGENT_MAX_PARALLEL)
     return {
         "bash": lambda inp: builtin.async_bash(inp["command"]),
         "read": lambda inp: builtin.async_read(inp["path"], inp.get("start_line"), inp.get("end_line")),
@@ -84,7 +85,7 @@ def build_async_dispatch() -> Dict[str, Callable[[Dict[str, Any]], Awaitable[str
         "list_teammates": lambda inp: asyncio.to_thread(run_list_teammates),
         "worktree_create": lambda inp: asyncio.to_thread(run_worktree_create, inp["task_id"]),
         "worktree_remove": lambda inp: asyncio.to_thread(run_worktree_remove, inp["path"], inp["branch"]),
-        "spawn_subagent": lambda inp: asyncio.to_thread(run_subagent, inp["prompt"]),
+        "spawn_subagent": lambda inp: spawn_bounded(subagent_slots, inp["prompt"]),
     }
 
 
@@ -190,28 +191,37 @@ async def run_until_idle(
             if response.stop_reason != "tool_use":
                 return
 
-            skip_tools = False
-            for msg in await drain_interrupts():
-                print(f"\n\033[31m[INTERRUPT] Stopping before tool execution: {msg}\033[0m")
-                messages.append({"role": "user", "content": msg})
-                skip_tools = True
-            if skip_tools:
+            tool_blocks = [b for b in response.content if b.type == "tool_use"]
+            pending = await drain_interrupts()
+            if pending:
+                print(f"\n\033[31m[INTERRUPT] Stopping before tool execution: {pending[-1]}\033[0m")
+                # Every tool_use needs a tool_result, so skipped calls are answered before the user's words.
+                skipped = [
+                    {"type": "tool_result", "tool_use_id": b.id, "content": "Skipped: the user interrupted.", "is_error": True}
+                    for b in tool_blocks
+                ]
+                messages.append({"role": "user", "content": skipped + [{"type": "text", "text": m} for m in pending]})
                 continue
 
-            tool_blocks = [b for b in response.content if b.type == "tool_use"]
             if HARNESS_DEBUG and tool_blocks:
                 depth = interrupt_mod.interrupt_queue.qsize() if interrupt_mod.interrupt_queue else 0
                 batch = uuid.uuid4().hex[:8]
                 print(
                     f"\033[90m  [debug] tool_batch={batch} n={len(tool_blocks)} interrupt_queue_depth={depth}\033[0m"
                 )
-            pairs = await asyncio.gather(
-                *[dispatch_one_tool(b, mcp_names, async_dispatch, rules) for b in tool_blocks]
-            )
+            # Ctrl+C while tools run sets the abort flag, which running subagents check between turns.
+            prev_sig = install_sigint_for_stream_abort(loop)
+            try:
+                pairs = await asyncio.gather(
+                    *[dispatch_one_tool(b, mcp_names, async_dispatch, rules) for b in tool_blocks]
+                )
+            finally:
+                restore_sigint(prev_sig)
             results_map = dict(pairs)
-            turn_results = [
+            turn_results: List[Dict[str, Any]] = [
                 {"type": "tool_result", "tool_use_id": b.id, "content": results_map[b.id]} for b in tool_blocks
             ]
-            messages.append({"role": "user", "content": turn_results})
+            late = await drain_interrupts()
+            messages.append({"role": "user", "content": turn_results + [{"type": "text", "text": m} for m in late]})
     finally:
         bus.emit("session_end")

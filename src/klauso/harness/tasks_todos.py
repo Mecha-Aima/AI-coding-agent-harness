@@ -4,6 +4,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
+from klauso.harness.events import bus
+
 TODO_FILE = ".agent_todo.json"
 TASKS_FILE = Path(".agent_tasks.json")
 
@@ -46,6 +48,11 @@ def run_todo_update(index: int, status: str) -> str:
         return f"Error during todo_update: {e}"
 
 
+def _emit(event: str, task: Dict[str, Any]) -> None:
+    """Publish a task lifecycle event with the result trimmed for webhooks."""
+    bus.emit(event, task={**task, "result": str(task.get("result", ""))[:2000]})
+
+
 def _load_tasks_unlocked() -> List[Dict[str, Any]]:
     if not TASKS_FILE.exists():
         return []
@@ -68,17 +75,12 @@ def _save_tasks(tasks: List[Dict[str, Any]]) -> None:
             print(f"\033[31m[error] Failed to save tasks: {e}\033[0m")
 
 
-def run_task_create(description: str, depends_on: Optional[List[str]] = None, priority: str = "medium") -> str:
+def create_task(description: str, depends_on: Optional[List[str]] = None, priority: str = "medium") -> Dict[str, Any]:
+    """Add a pending task to the board and return it."""
     with _tasks_file_lock:
-        tasks: List[Dict[str, Any]] = []
-        if TASKS_FILE.exists():
-            try:
-                tasks = json.loads(TASKS_FILE.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                tasks = []
-        task_id = uuid.uuid4().hex[:8]
+        tasks = _load_tasks_unlocked()
         new_task = {
-            "id": task_id,
+            "id": uuid.uuid4().hex[:8],
             "description": description,
             "status": "pending",
             "priority": priority,
@@ -86,11 +88,17 @@ def run_task_create(description: str, depends_on: Optional[List[str]] = None, pr
             "result": "",
         }
         tasks.append(new_task)
-        try:
-            TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
-        except OSError as e:
-            return f"Error saving task: {e}"
-    return f"Created task {task_id}: {description}"
+        TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
+    _emit("task_created", new_task)
+    return new_task
+
+
+def run_task_create(description: str, depends_on: Optional[List[str]] = None, priority: str = "medium") -> str:
+    try:
+        task = create_task(description, depends_on, priority)
+    except OSError as e:
+        return f"Error saving task: {e}"
+    return f"Created task {task['id']}: {description}"
 
 
 def run_task_list() -> str:
@@ -122,8 +130,11 @@ def run_task_update(task_id: str, status: str, result: str = "") -> str:
                 break
         if found:
             TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
-            return f"Task {actual_id} successfully updated to '{status}'"
-    return f"Error: Task with ID '{task_id}' not found."
+    if not found:
+        return f"Error: Task with ID '{task_id}' not found."
+    if status in ("done", "failed"):
+        _emit("task_completed" if status == "done" else "task_failed", next(t for t in tasks if t["id"] == actual_id))
+    return f"Task {actual_id} successfully updated to '{status}'"
 
 
 def run_task_next() -> str:
@@ -153,30 +164,36 @@ def claim_next_task(agent_id: str) -> Optional[Dict[str, Any]]:
                     TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
                 except OSError:
                     return None
-                return dict(t)
-    return None
+                claimed = dict(t)
+                break
+        else:
+            return None
+    _emit("task_claimed", claimed)
+    return claimed
 
 
 def complete_task_board(task_id: str, result: str) -> None:
     with tasks_board_lock:
         tasks = _load_tasks_unlocked()
-        for t in tasks:
-            if t["id"] == task_id:
-                t["status"] = "done"
-                t["result"] = result
-                TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
-                break
+        task = next((t for t in tasks if t["id"] == task_id), None)
+        if task is None:
+            return
+        task["status"] = "done"
+        task["result"] = result
+        TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
+    _emit("task_completed", task)
 
 
 def fail_task_board(task_id: str, error_message: str) -> None:
     with tasks_board_lock:
         tasks = _load_tasks_unlocked()
-        for t in tasks:
-            if t["id"] == task_id:
-                t["status"] = "failed"
-                t["result"] = error_message
-                TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
-                break
+        task = next((t for t in tasks if t["id"] == task_id), None)
+        if task is None:
+            return
+        task["status"] = "failed"
+        task["result"] = error_message
+        TASKS_FILE.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
+    _emit("task_failed", task)
 
 
 TODO_TOOLS_SCHEMA = [

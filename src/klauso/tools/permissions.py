@@ -37,7 +37,10 @@ def load_rules() -> Dict[str, List[Dict[str, str]]]:
         return {"always_deny": [], "always_allow": [], "ask_user": []}
 
 
-def check_permission_sync(tool_name: str, input_str: str, rules: Optional[dict] = None) -> Tuple[bool, str]:
+def check_permission_sync(
+    tool_name: str, input_str: str, rules: Optional[dict] = None, interactive: bool = True
+) -> Tuple[bool, str]:
+    """Match input_str against the rules; ask_user rules deny when no one can be asked."""
     if rules is None:
         rules = load_rules()
     for rule in rules.get("always_deny", []):
@@ -51,6 +54,8 @@ def check_permission_sync(tool_name: str, input_str: str, rules: Optional[dict] 
     for rule in rules.get("ask_user", []):
         if re.search(rule["pattern"], input_str, re.IGNORECASE):
             reason = rule.get("reason", "requires user confirmation")
+            if not interactive:
+                return False, f"Denied: {reason} (needs a person to approve, and none is attached to this agent)"
             print(f"\n\033[33m[PERMISSION] {tool_name}: {input_str[:100]}")
             print(f"  Reason: {reason}\033[0m")
             try:
