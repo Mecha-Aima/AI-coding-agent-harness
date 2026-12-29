@@ -1,5 +1,5 @@
 """
-MCP runtime — connects stdio MCP servers and routes tool calls.
+MCP runtime — connects stdio, streamable HTTP and SSE MCP servers and routes tool calls.
 
 Key design: ALL context managers (stdio_client + ClientSession) are entered
 through a single AsyncExitStack that lives for the full session.  The stack is
@@ -7,7 +7,7 @@ closed inside the same coroutine / task that opened it, which satisfies anyio's
 cancel-scope ownership rules and avoids the "Attempted to exit cancel scope in
 a different task" crash.
 """
-import asyncio
+import os
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any, AsyncIterator, Dict, List, Set, Tuple
 
@@ -22,7 +22,10 @@ MCP_TOOL_MAP: Dict[str, Tuple[str, str]] = {}
 
 try:
     from mcp import ClientSession, StdioServerParameters
+    from mcp.client.sse import sse_client
     from mcp.client.stdio import stdio_client
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.shared._httpx_utils import create_mcp_http_client
 
     HAS_MCP = True
 except ImportError:
@@ -65,18 +68,24 @@ async def mcp_lifespan() -> AsyncIterator[List[Dict[str, Any]]]:
         for srv_cfg in config.get("servers") or []:
             server_name = srv_cfg.get("name", "unnamed_server")
             try:
-                if srv_cfg.get("transport", "stdio") != "stdio":
-                    print(f"\033[33m  [MCP] {server_name}: transport not supported\033[0m")
+                transport = srv_cfg.get("transport", "stdio")
+                # ${VAR} in headers is filled from the environment so tokens stay out of the YAML.
+                headers = {k: os.path.expandvars(str(v)) for k, v in (srv_cfg.get("headers") or {}).items()}
+                if transport == "stdio":
+                    params = StdioServerParameters(command=srv_cfg["command"], args=srv_cfg.get("args", []))
+                    read_stream, write_stream = await stack.enter_async_context(stdio_client(params))
+                elif transport in ("http", "streamable_http"):
+                    http = await stack.enter_async_context(create_mcp_http_client(headers=headers))
+                    read_stream, write_stream = await stack.enter_async_context(
+                        streamable_http_client(srv_cfg["url"], http_client=http)
+                    )
+                elif transport == "sse":
+                    read_stream, write_stream = await stack.enter_async_context(
+                        sse_client(srv_cfg["url"], headers=headers)
+                    )
+                else:
+                    print(f"\033[33m  [MCP] {server_name}: unknown transport '{transport}'\033[0m")
                     continue
-
-                params = StdioServerParameters(
-                    command=srv_cfg["command"],
-                    args=srv_cfg.get("args", []),
-                )
-
-                read_stream, write_stream = await stack.enter_async_context(
-                    stdio_client(params)
-                )
                 session: Any = await stack.enter_async_context(
                     ClientSession(read_stream, write_stream)
                 )
@@ -97,7 +106,7 @@ async def mcp_lifespan() -> AsyncIterator[List[Dict[str, Any]]]:
                         {
                             "name": prefixed,
                             "description": f"[{server_name}] {tool.description or tool.name}",
-                            "input_schema": tool.inputSchema
+                            "input_schema": tool.input_schema
                             or {"type": "object", "properties": {}},
                         }
                     )

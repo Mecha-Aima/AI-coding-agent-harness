@@ -1,9 +1,10 @@
+import os
 import queue
 import subprocess
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
-import os
+from klauso.harness.events import bus
 
 _NOTIFY_QUEUE: queue.Queue = queue.Queue()
 
@@ -32,6 +33,7 @@ def run_bash_background(command: str, label: Optional[str] = None) -> str:
             status = "failed"
         notification = f"[Background task '{task_label}' {status}]\n{output}"
         _NOTIFY_QUEUE.put(notification)
+        bus.emit("background_done", label=task_label, status=status, output=output)
 
     threading.Thread(target=_worker_logic, daemon=True).start()
     return f"Background task started: '{task_label}'. You will be notified when it finishes."

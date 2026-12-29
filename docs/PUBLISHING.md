@@ -22,7 +22,7 @@ No long-lived API token on your laptop.
 
 4. **Merge the publish workflow** in this repo (see [.github/workflows/publish.yml](../.github/workflows/publish.yml)) and ensure it runs on **`release`** (published) or **`workflow_dispatch`** as you prefer.
 
-5. **Bump version** in [pyproject.toml](../pyproject.toml) (`[project] version = ...`), commit, tag (`git tag v0.1.1 && git push origin v0.1.1`), then **create a GitHub Release** from that tag so the workflow runs and uploads to PyPI.
+5. **Bump version** in [pyproject.toml](../pyproject.toml) (`[project] version = ...`), commit, tag (`git tag v0.2.0 && git push origin v0.2.0`), then **create a GitHub Release** from that tag so the workflow runs and uploads to PyPI.
 
 ## Option B — API token (manual upload)
 

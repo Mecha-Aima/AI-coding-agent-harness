@@ -42,7 +42,7 @@ Copy `dist/klauso-*.whl` to the test workspace, then:
 ```bash
 python3 -m venv .venv-klauso
 source .venv-klauso/bin/activate
-pip install /path/to/klauso-0.1.0-py3-none-any.whl
+pip install /path/to/klauso-0.2.0-py3-none-any.whl
 klauso --help
 ```
 
@@ -63,7 +63,7 @@ In your **test workspace** (the folder where you will run `klauso`):
 3. **Recommended for defaults:**
 
    ```env
-   MODEL_ID=claude-sonnet-4-5-20250929
+   MODEL_ID=claude-sonnet-5-6
    CACHE_MODE=anthropic
    ENABLE_TEAMS=1
    ENABLE_AUTONOMOUS_WORKERS=0

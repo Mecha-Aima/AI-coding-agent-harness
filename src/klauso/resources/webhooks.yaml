@@ -1,0 +1,9 @@
+# Klauso outbound webhooks (seeded to workspace config/ when missing).
+# Each hook gets a JSON POST for the events it lists (all events when `events` is left out):
+#   task_created, task_claimed, task_completed, task_failed, background_done
+# When the env var named by secret_env is set, requests carry
+#   X-Klauso-Signature: sha256=<HMAC-SHA256 of the body>
+webhooks: []
+#  - url: http://127.0.0.1:9000/klauso
+#    events: [task_completed, task_failed]
+#    secret_env: KLAUSO_WEBHOOK_SECRET

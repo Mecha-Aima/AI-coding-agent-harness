@@ -77,7 +77,7 @@ def _summarize(messages: List[Dict[str, Any]]) -> str:
                 "content": f"Summarize this conversation history:\n\n{text_to_summarize[:20_000]}",
             }
         ],
-        max_tokens=2000,
+        max_tokens=16000,
     )
     return "".join(block.text for block in response.content if hasattr(block, "text"))
 
@@ -88,7 +88,13 @@ def maybe_compact(messages: List[Dict[str, Any]]) -> None:
     old_prefix = messages[:-KEEP_RECENT]
     if not old_prefix:
         return
-    recent = messages[-KEEP_RECENT:]
+    # Thinking blocks are bound to the history before them, which compaction rewrites.
+    recent = [
+        {**m, "content": [b for b in m["content"] if (b.get("type") if isinstance(b, dict) else getattr(b, "type", None)) not in ("thinking", "redacted_thinking")]}
+        if isinstance(m["content"], list)
+        else m
+        for m in messages[-KEEP_RECENT:]
+    ]
     summary = _summarize(old_prefix)
     existing = MEMORY_FILE.read_text(encoding="utf-8") if MEMORY_FILE.exists() else ""
     MEMORY_FILE.write_text(

@@ -33,7 +33,7 @@ client = Anthropic()
 def agent_loop(messages, tools, dispatch, system):
     while True:
         response = client.messages.create(
-            model="claude-sonnet-4-20250514",
+            model="claude-sonnet-5-6",
             system=system, messages=messages,
             tools=tools, max_tokens=8000,
         )

@@ -53,10 +53,10 @@ def _config_dir_effective(ws: Path) -> Path:
     env = os.environ.get("KLAUSO_CONFIG_DIR")
     if env:
         p = Path(env).expanduser().resolve()
-        _ensure_dir_with_defaults(p, ("permissions.yaml", "mcp_config.yaml"))
+        _ensure_dir_with_defaults(p, ("permissions.yaml", "mcp_config.yaml", "webhooks.yaml"))
         return p
     user = _default_config_dir(ws)
-    _ensure_dir_with_defaults(user, ("permissions.yaml", "mcp_config.yaml"))
+    _ensure_dir_with_defaults(user, ("permissions.yaml", "mcp_config.yaml", "webhooks.yaml"))
     return user
 
 
@@ -65,11 +65,15 @@ CONFIG_DIR: Path = _config_dir_effective(_WORKSPACE)
 SKILLS_DIR: Path = _skills_dir_effective(_WORKSPACE)
 PACKAGE_ROOT: Path = Path(__file__).resolve().parent.parent
 
-# Sonnet 4.5 — snapshot ID per https://platform.claude.com/docs/en/about-claude/models/overview
-DEFAULT_MODEL_ID = "claude-sonnet-4-5-20250929"
+DEFAULT_MODEL_ID = "claude-sonnet-5-6"
 MODEL: str = os.environ.get("MODEL_ID", DEFAULT_MODEL_ID)
 
 CACHE_MODE: str = os.environ.get("CACHE_MODE", "anthropic").lower()
 ENABLE_TEAMS: bool = os.environ.get("ENABLE_TEAMS", "1").lower() in ("1", "true", "yes")
 ENABLE_AUTONOMOUS_WORKERS: bool = os.environ.get("ENABLE_AUTONOMOUS_WORKERS", "0").lower() in ("1", "true", "yes")
 HARNESS_DEBUG: bool = os.environ.get("HARNESS_DEBUG", "0").lower() in ("1", "true", "yes")
+
+SUBAGENT_MAX_PARALLEL: int = int(os.environ.get("SUBAGENT_MAX_PARALLEL", "4"))
+SUBAGENT_MAX_TURNS: int = int(os.environ.get("SUBAGENT_MAX_TURNS", "30"))
+SUBAGENT_TIMEOUT_S: float = float(os.environ.get("SUBAGENT_TIMEOUT_S", "600"))
+WORKER_MAX_TURNS: int = int(os.environ.get("WORKER_MAX_TURNS", "50"))

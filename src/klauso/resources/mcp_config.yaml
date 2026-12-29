@@ -1,5 +1,5 @@
 # Klauso default MCP servers (seeded to workspace config/ when missing).
-# Add more stdio servers under `servers:` as needed.
+# Add servers under `servers:`. transport is stdio, http (streamable HTTP) or sse.
 
 servers:
   - name: filesystem
@@ -11,3 +11,10 @@ servers:
     transport: stdio
     command: npx
     args: ["-y", "@modelcontextprotocol/server-github"]
+
+# Remote server over streamable HTTP; ${VARS} in headers are read from the environment.
+#  - name: remote_tools
+#    transport: http
+#    url: https://example.com/mcp
+#    headers:
+#      Authorization: "Bearer ${REMOTE_MCP_TOKEN}"

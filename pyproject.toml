@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "klauso"
-version = "0.1.1"
+version = "0.2.0"
 description = "Klauso — terminal agentic coding harness (Anthropic Messages API, tools, MCP, teams)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ dependencies = [
   "python-dotenv>=1.0.0",
   "colorama>=0.4.6",
   "PyYAML>=6.0.1",
-  "mcp>=1.0.0",
+  "mcp>=2.0,<3",
 ]
 
 [project.optional-dependencies]
@@ -38,7 +38,8 @@ dev = [
 klauso = "klauso.cli:main"
 
 [project.urls]
-Homepage = "https://pypi.org/project/klauso/"
+Homepage = "https://github.com/Mecha-Aima/AI-coding-agent-harness"
+PyPI = "https://pypi.org/project/klauso/"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/klauso"]

@@ -6,5 +6,5 @@
 model_list:
   - model_name: my-model
     litellm_params:
-      model: anthropic/claude-sonnet-4-5-20250514
+      model: anthropic/claude-sonnet-5-6
       api_key: os.environ/ANTHROPIC_API_KEY
