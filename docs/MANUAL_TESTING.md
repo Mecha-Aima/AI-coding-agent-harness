@@ -42,7 +42,7 @@ Copy `dist/klauso-*.whl` to the test workspace, then:
 ```bash
 python3 -m venv .venv-klauso
 source .venv-klauso/bin/activate
-pip install /path/to/klauso-0.1.0-py3-none-any.whl
+pip install /path/to/klauso-0.2.0-py3-none-any.whl
 klauso --help
 ```
 
